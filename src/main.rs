@@ -18,6 +18,8 @@ use worker::PollWorker;
     about = "Resque protocol load benchmark — measures job throughput/latency AND steady-state idle polling load against any Redis endpoint"
 )]
 struct Cli {
+    #[command(flatten)]
+    handshake: bench_tls::Options,
     /// Redis URL (takes precedence over --host/--port).
     /// Defaults to db 13 for parity with the sister sidekiq-benchmark tool's
     /// safety default — Resque itself has no equivalent convention, since
@@ -752,15 +754,17 @@ fn validate_cli(cli: &Cli) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    // See src/tls.rs doc comment: redis-rs's rustls integration installs no crypto
-    // backend of its own, so rustls 0.23 panics on ANY TLS connection (not just
-    // --insecure ones) unless the process installs one first.
-    resque_bench::tls::install_crypto_provider();
-
     let cli = Cli::parse();
     validate_cli(&cli)?;
 
     let url = build_redis_url(&cli)?;
+    let parsed = url::Url::parse(&url)?;
+    let tls_summary = bench_tls::initialize(
+        &cli.handshake,
+        parsed.scheme() == "rediss",
+        parsed.fragment() == Some("insecure"),
+        &cli.latency_percentiles,
+    )?;
     let display_url = redact_url(&url);
 
     // Warn whenever the FINAL built URL will actually skip certificate verification —
@@ -963,9 +967,11 @@ async fn main() -> Result<()> {
 
     if any_timeout {
         eprintln!("warning: one or more trials timed out — results are incomplete");
+        drop(tls_summary);
         std::process::exit(1);
     }
 
+    tls_summary.finish()?;
     Ok(())
 }
 
@@ -998,6 +1004,7 @@ mod tests {
 
     fn base_cli() -> Cli {
         Cli {
+            handshake: Default::default(),
             url: "redis://127.0.0.1:6379/0".into(),
             host: None,
             port: None,

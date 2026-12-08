@@ -11,7 +11,14 @@ path = "src/lib.rs"
 name = "resque-bench"
 path = "src/main.rs"
 
+[features]
+pq-tls = ["bench_tls/aws-lc"]
+
+[patch.crates-io]
+tokio-rustls = { path = "tls-transport" }
+
 [dependencies]
+bench_tls = { package = "tokio-rustls", path = "tls-transport" }
 # Redis client — plain RPUSH/LPOP, no blocking commands (matches Resque's real wire
 # protocol; see README "Protocol compatibility" for exact source citations).
 # tls-rustls-webpki-roots bundles Mozilla root CAs so TLS works without OS ca-certificates.
